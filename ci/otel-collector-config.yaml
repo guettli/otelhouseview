@@ -1,7 +1,7 @@
 # OpenTelemetry Collector config for the otelhouseview CI harness.
 #
 # The upstream clickhouseexporter (create_schema: true) owns the
-# otel_logs / otel_traces / otel_metrics_* tables and creates them on first
+# otel_logs / otel_metrics_* tables and creates them on first
 # insert — the exact clickhouseexporter schema the UI targets. The emitter
 # (ci/cmd/emit) pushes OTLP/gRPC to this collector; genreport (ci/cmd/genreport)
 # then reads the tables straight out of ClickHouse to build report.json.
@@ -39,10 +39,6 @@ exporters:
 
 service:
   pipelines:
-    traces:
-      receivers: [otlp]
-      processors: [batch]
-      exporters: [clickhouse]
     metrics:
       receivers: [otlp]
       processors: [batch]

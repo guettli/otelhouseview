@@ -1,13 +1,12 @@
 # Working in otelhouseview
 
 This repo is the **read path** of the otelhouse pipeline, and it is a
-**library, not a service**. It ships three exported packages with external
+**library, not a service**. It ships two exported packages with external
 consumers, all pinned at untagged pseudo-versions:
 
 | Package | What it is | Imported by |
 | ------- | ---------- | ----------- |
-| `otelstore/` | read-only typed ClickHouse client for the stock clickhouseexporter schema | agentloop, otelhouse e2e |
-| `ciview/` | renders a trace as a self-contained HTML page | agentloop |
+| `otelstore/` | read-only ClickHouse connection helper for the stock clickhouseexporter schema | agentloop, otelhouse e2e |
 | `explore/` | the SQL workbench as an **embeddable sub-application**: one `http.Handler` serving its own JSON API + its own embedded Svelte SPA, mountable under any prefix | agentloop (at `/explore`) |
 
 Plus `cmd/otelhouseview` (thin wrapper that mounts `explore` at `/`, for local
@@ -37,9 +36,8 @@ capping query cost. That is *why* a tenant can safely be handed arbitrary SQL.
 ## Rules
 
 - **You have API-compat obligations.** Changing the signatures of `Store`,
-  `GetTrace`, `ListTraces`, `RenderTrace`, `RenderIndex`, `explore.New` /
-  `Config` / `Handler` / `Close` — or the shape of `Span` / `LogRecord` /
-  `Trace` / `TraceSummary` — breaks agentloop and otelhouse. Prefer additive
+  `OpenClickHouse`, `DB`, `explore.New` / `Config` / `Handler` / `Close` breaks
+  agentloop and otelhouse. Prefer additive
   change; a break is a cross-repo change, not a local one. `internal/` and
   `explore/internal/` are private and free to churn: put anything that is not a
   deliberate contract there.
@@ -59,7 +57,7 @@ capping query cost. That is *why* a tenant can safely be handed arbitrary SQL.
 - Saved-query params bind via ClickHouse native `{name:Type}` parameters. Never
   build SQL by string interpolation.
 - Keep the **query** surface signal-agnostic (the generic SQL → grid →
-  auto-chart path). The trace waterfall (`ciview`) is the one deliberate
-  per-signal view and it is shipped; do not add further per-signal UIs without
-  a DESIGN.md decision.
+  auto-chart path). Traces are no longer collected and the former trace
+  waterfall (`ciview`) was removed; do not add per-signal UIs without a
+  DESIGN.md decision.
 - Add/adjust tests (`go test ./...`) for behaviour changes; keep CI green.
