@@ -15,8 +15,6 @@ export interface Report {
   window: { from: string; to: string }
   summary: {
     logs: number
-    spans: number
-    traces: number
     metricPoints: number
     errorLogs: number
   }
@@ -32,16 +30,6 @@ export interface Report {
     latest: number
     points: Array<{ t: string; value: number }>
   }>
-  // Recent traces, newest first.
-  traces: Array<{
-    traceId: string
-    service: string
-    rootSpan: string
-    spanCount: number
-    durationMs: number
-    status: string
-    startTime: string
-  }>
 }
 
 export const SEVERITY_ORDER = ['ERROR', 'WARN', 'INFO', 'DEBUG', 'TRACE', 'UNSET']
@@ -53,11 +41,4 @@ export const SEVERITY_COLOR: Record<string, string> = {
   DEBUG: '#8b8d98',
   TRACE: '#6e56cf',
   UNSET: '#8b8d98',
-}
-
-export function statusColor(status: string): string {
-  const s = status.toUpperCase()
-  if (s.includes('ERROR')) return '#e5484d'
-  if (s.includes('OK')) return '#30a46c'
-  return '#8b8d98'
 }

@@ -1,8 +1,8 @@
 // Package httpapi wires HTTP routes for the otelhouseview service.
 //
 // The API is deliberately signal-agnostic: one query executor + one saved-
-// query CRUD is enough to serve metrics charts, log-volume-over-time and span
-// rate/latency without per-signal endpoints. All ClickHouse traffic goes
+// query CRUD is enough to serve metrics charts and log-volume-over-time
+// without per-signal endpoints. All ClickHouse traffic goes
 // through a QueryExecutor interface so tests can substitute a fake.
 package httpapi
 

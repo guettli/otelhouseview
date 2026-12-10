@@ -1,5 +1,5 @@
 // Command genreport reads the OTel tables the collector's clickhouseexporter
-// created (otel_logs, otel_traces, otel_metrics_gauge) and writes a report.json
+// created (otel_logs, otel_metrics_gauge) and writes a report.json
 // in the exact shape ui/src/lib/report.ts defines. The CI pipeline then bakes
 // that JSON into the single-file Svelte report.
 //
@@ -34,7 +34,6 @@ type report struct {
 	LogVolume   []logBucket `json:"logVolume"`
 	LogSeverity []sevCount  `json:"logSeverity"`
 	Metrics     []metric    `json:"metrics"`
-	Traces      []traceRow  `json:"traces"`
 }
 
 type source struct {
@@ -48,8 +47,6 @@ type window struct {
 }
 type summary struct {
 	Logs         uint64 `json:"logs"`
-	Spans        uint64 `json:"spans"`
-	Traces       uint64 `json:"traces"`
 	MetricPoints uint64 `json:"metricPoints"`
 	ErrorLogs    uint64 `json:"errorLogs"`
 }
@@ -71,15 +68,6 @@ type metric struct {
 type metricPoint struct {
 	T     string  `json:"t"`
 	Value float64 `json:"value"`
-}
-type traceRow struct {
-	TraceID    string  `json:"traceId"`
-	Service    string  `json:"service"`
-	RootSpan   string  `json:"rootSpan"`
-	SpanCount  uint64  `json:"spanCount"`
-	DurationMs float64 `json:"durationMs"`
-	Status     string  `json:"status"`
-	StartTime  string  `json:"startTime"`
 }
 
 func main() {
@@ -124,8 +112,8 @@ func main() {
 	if err := os.WriteFile(*out, append(blob, '\n'), 0o644); err != nil {
 		fatal("write %s: %v", *out, err)
 	}
-	fmt.Fprintf(os.Stderr, "genreport: wrote %s (%d logs, %d spans, %d traces, %d metric points)\n",
-		*out, rep.Summary.Logs, rep.Summary.Spans, rep.Summary.Traces, rep.Summary.MetricPoints)
+	fmt.Fprintf(os.Stderr, "genreport: wrote %s (%d logs, %d metric points)\n",
+		*out, rep.Summary.Logs, rep.Summary.MetricPoints)
 }
 
 func build(ctx context.Context, conn driver.Conn) (*report, error) {
@@ -139,7 +127,6 @@ func build(ctx context.Context, conn driver.Conn) (*report, error) {
 		LogVolume:   []logBucket{},
 		LogSeverity: []sevCount{},
 		Metrics:     []metric{},
-		Traces:      []traceRow{},
 	}
 
 	// Summary counts.
@@ -148,12 +135,6 @@ func build(ctx context.Context, conn driver.Conn) (*report, error) {
 	}
 	if err := conn.QueryRow(ctx, `SELECT count() FROM otel_logs WHERE SeverityText = 'ERROR'`).Scan(&rep.Summary.ErrorLogs); err != nil {
 		return nil, fmt.Errorf("count error logs: %w", err)
-	}
-	if err := conn.QueryRow(ctx, `SELECT count() FROM otel_traces`).Scan(&rep.Summary.Spans); err != nil {
-		return nil, fmt.Errorf("count spans: %w", err)
-	}
-	if err := conn.QueryRow(ctx, `SELECT uniqExact(TraceId) FROM otel_traces`).Scan(&rep.Summary.Traces); err != nil {
-		return nil, fmt.Errorf("count traces: %w", err)
 	}
 	if err := conn.QueryRow(ctx, `SELECT count() FROM otel_metrics_gauge WHERE MetricName LIKE 'otelhouseview%'`).Scan(&rep.Summary.MetricPoints); err != nil {
 		return nil, fmt.Errorf("count metric points: %w", err)
@@ -234,45 +215,7 @@ func build(ctx context.Context, conn driver.Conn) (*report, error) {
 		rep.Metrics = append(rep.Metrics, *byMetric[name])
 	}
 
-	// Recent traces, newest first.
-	if err := scan(ctx, conn, `
-		SELECT
-			TraceId,
-			any(ServiceName) AS svc,
-			min(Timestamp) AS start,
-			max(toUnixTimestamp64Nano(Timestamp) + toInt64(Duration)) AS endNano,
-			count() AS spans,
-			anyIf(SpanName, ParentSpanId = '' OR ParentSpanId = '0000000000000000') AS rootSpan,
-			anyIf(StatusCode, ParentSpanId = '' OR ParentSpanId = '0000000000000000') AS status
-		FROM otel_traces
-		GROUP BY TraceId
-		ORDER BY start DESC
-		LIMIT 15`,
-		func(rows driver.Rows) error {
-			var (
-				tr      traceRow
-				start   time.Time
-				endNano int64
-			)
-			if err := rows.Scan(&tr.TraceID, &tr.Service, &start, &endNano, &tr.SpanCount, &tr.RootSpan, &tr.Status); err != nil {
-				return err
-			}
-			durNs := endNano - start.UnixNano()
-			if durNs < 0 {
-				durNs = 0
-			}
-			tr.DurationMs = round2(float64(durNs) / 1e6)
-			tr.StartTime = start.UTC().Format(time.RFC3339)
-			if tr.Status == "" {
-				tr.Status = "STATUS_CODE_UNSET"
-			}
-			rep.Traces = append(rep.Traces, tr)
-			return nil
-		}); err != nil {
-		return nil, fmt.Errorf("traces: %w", err)
-	}
-
-	if rep.Summary.Logs == 0 && rep.Summary.Spans == 0 {
+	if rep.Summary.Logs == 0 {
 		return nil, fmt.Errorf("no telemetry found in ClickHouse — collector/emit pipeline produced nothing")
 	}
 	return rep, nil
@@ -320,12 +263,6 @@ func assertSeeded(rep *report) error {
 	if rep.Summary.Logs == 0 {
 		empty = append(empty, "logs")
 	}
-	if rep.Summary.Spans == 0 {
-		empty = append(empty, "spans")
-	}
-	if rep.Summary.Traces == 0 {
-		empty = append(empty, "traces")
-	}
 	if rep.Summary.MetricPoints == 0 {
 		empty = append(empty, "metricPoints")
 	}
@@ -333,9 +270,6 @@ func assertSeeded(rep *report) error {
 	// queries that back the report's charts return rows too.
 	if len(rep.Metrics) == 0 {
 		empty = append(empty, "metrics[] (metric starter query)")
-	}
-	if len(rep.Traces) == 0 {
-		empty = append(empty, "traces[] (trace starter query)")
 	}
 	if len(rep.LogVolume) == 0 {
 		empty = append(empty, "logVolume[] (log starter query)")

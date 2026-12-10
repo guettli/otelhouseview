@@ -1,18 +1,17 @@
 # otelhouseview
 
-The **read path** for OpenTelemetry data (logs, metrics, traces) stored in
+The **read path** for OpenTelemetry data (logs, metrics) stored in
 ClickHouse by the OpenTelemetry Collector's
 [clickhouseexporter](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/exporter/clickhouseexporter),
-whose stock schema this repo targets (`otel_logs`, `otel_traces`,
+whose stock schema this repo targets (`otel_logs`,
 `otel_metrics_{gauge,sum,histogram,exponential_histogram,summary}`).
 The write path is [otelhouse](https://github.com/guettli/otelhouse).
 
-otelhouseview is a **library, not a service**. It ships **three** Go packages:
+otelhouseview is a **library, not a service**. It ships **two** Go packages:
 
 | Package | What it is |
 | ------- | ---------- |
-| [`otelstore`](otelstore) | Read-only, typed ClickHouse client for that schema (`GetTrace`, `ListTraces`, + an in-memory fake). |
-| [`ciview`](ciview) | Renders a trace as a self-contained HTML page: Gantt waterfall + span tree + logs. |
+| [`otelstore`](otelstore) | Read-only ClickHouse connection helper for that schema (`OpenClickHouse`, `DB()`, + an in-memory fake). |
 | [`explore`](explore) | The **SQL workbench** as an embeddable sub-application: one `http.Handler` serving its own JSON API *and* its own embedded Svelte SPA, mountable under any prefix. |
 
 Plus `cmd/otelhouseview`, a standalone binary that mounts `explore` at `/` —
@@ -72,7 +71,6 @@ from the real one. Saved-query params bind via ClickHouse native parameters
 - Save a query as a **named, parameterized template**; re-run it deterministically
   from a simple form — no SQL, no LLM.
 - Ships a starter library of queries for the exporter schema.
-- Renders a trace as a waterfall (that is `ciview`, shipped and exported).
 
 ### Mounting details
 
@@ -85,86 +83,37 @@ from the real one. Saved-query params bind via ClickHouse native parameters
   ships whatever is in the module and importers do not run pnpm. Re-run
   `make web` and commit after touching `explore/web/src`.
 
-## Go library: `otelstore` + `ciview`
-
-The read core is importable — so consumers do not each grow their own copy of
-"SELECT spans out of the clickhouseexporter schema":
+## Go library: `otelstore`
 
 ```go
 import "github.com/guettli/otelhouseview/otelstore"
 
 store, err := otelstore.OpenClickHouse(ctx, dsn) // dsn = a read-only CH user
-trace, err := store.GetTrace(ctx, traceID)       // spans + logs, one trace
-recent, err := store.ListTraces(ctx, 50)         // newest-first summaries
-
-// ...or narrow the listing to one kind of producer. ResourceAttrKeys matches
-// on key *presence*, so "traces from a CI pipeline" needs no value list:
-ci, err := store.ListTracesFiltered(ctx, otelstore.ListOptions{
-    Limit:            50,
-    ResourceAttrKeys: []string{"ci.commit"},
-    Since:            time.Now().Add(-14 * 24 * time.Hour),
-})
-```
-
-A listing is assembled per trace, not by selecting the span whose parent is
-empty. A trace whose parent context was minted outside the store — what a CI
-workflow produces when it injects its own `TRACEPARENT` — has no such span,
-and is listed all the same, with its earliest span standing in for the root
-and its duration spanning the whole run.
-
-`MemoryStore` is the in-process fake, so consumers can test their rendering
-without a live ClickHouse.
-
-`ciview` renders a trace as a self-contained HTML page — a Gantt waterfall, a
-collapsible span tree, and the logs emitted under each span, with no backend
-and no framework. Mount the bytes on any route:
-
-```go
-import "github.com/guettli/otelhouseview/ciview"
-
-page, err := ciview.RenderTrace(trace)        // one trace, full waterfall
-index, err := ciview.RenderIndex(recent)      // listing of recent traces
-```
-
-### These packages have external consumers
-
-`otelstore/`, `ciview/` and `explore/` are **exported API with out-of-repo
-importers**:
-
-| Consumer | Imports |
-| -------- | ------- |
-| [agentloop](https://github.com/guettli/agentloop) | `otelstore` + `ciview` + `explore` |
-| [otelhouse](https://github.com/guettli/otelhouse) e2e harness | `otelstore` |
-
-They pin untagged pseudo-versions, so a breaking change to `Store`, `GetTrace`,
-`ListTraces`, `RenderTrace`, `RenderIndex` or `explore.New` / `Config` /
-`Handler` / `Close` (signatures, or the `Span` / `LogRecord` / `Trace` /
-`TraceSummary` shapes they carry) breaks them on their next `go get -u`. Change
-these deliberately, additively where possible. Everything under `internal/` —
-including `explore/internal/` — is private and free to churn.
-
-### Options and the `DB()` escape hatch
-
-```go
-store, err := otelstore.OpenClickHouse(ctx, dsn,
-    otelstore.WithTracesTable("otel_traces"), // only if the exporter was
-    otelstore.WithLogsTable("otel_logs"),     // configured off its defaults
-)
-
 db := store.DB() // *sql.DB, owned by the store — do NOT close it
 ```
 
 `DB()` exposes the underlying `database/sql` handle so a caller can run its own
 read-only queries (e.g. aggregating `otel_metrics_sum`) without this package
-having to grow an API for them.
+having to grow an API for them. `MemoryStore` is the in-process fake.
 
-**Sharp edge — `GetTrace` is span-anchored.** It reports `ErrNotFound` when the
-**spans** query comes back empty, even if the trace id has log rows. A trace
-that produced only logs (or whose spans have not landed yet) therefore looks
-absent. This is deliberate — the viewer renders a waterfall and has nothing to
-hang logs on without spans — but it means "did my data arrive?" is not a
-question `GetTrace` can answer. otelhouse's e2e asserts log ingestion through
-`DB()` for exactly this reason.
+Traces are no longer collected, so the former trace reads (`GetTrace`,
+`ListTraces`) and the `ciview` trace-waterfall renderer were removed.
+
+### These packages have external consumers
+
+`otelstore/` and `explore/` are **exported API with out-of-repo
+importers**:
+
+| Consumer | Imports |
+| -------- | ------- |
+| [agentloop](https://github.com/guettli/agentloop) | `otelstore` + `explore` |
+| [otelhouse](https://github.com/guettli/otelhouse) e2e harness | `otelstore` |
+
+They pin untagged pseudo-versions, so a breaking change to `Store`,
+`OpenClickHouse`, `DB` or `explore.New` / `Config` / `Handler` / `Close`
+breaks them on their next `go get -u`. Change
+these deliberately, additively where possible. Everything under `internal/` —
+including `explore/internal/` — is private and free to churn.
 
 ### Tenancy: the library is deliberately tenant-blind
 
@@ -198,12 +147,12 @@ and the per-tenant DSN; a second deployment would rebuild all of it. So:
 Alongside the workbench, otelhouseview ships a **static report** path: a
 self-contained HTML report (Svelte + Vite, `ui/`) with no live backend. It is
 rendered from **synthetic** telemetry that `ci/cmd/emit` generates seconds
-earlier — it has never shown a real span, and it is not deployed anywhere. Its
+earlier — it has never shown real data, and it is not deployed anywhere. Its
 value is the **end-to-end coverage**, not the page. The Dagger CI pipeline
 (`ci/`) is the single source of truth and, end to end:
 
 1. runs an **ephemeral ClickHouse** and the **upstream OTel Collector**;
-2. runs `ci/cmd/emit` to push spread **logs, metrics and traces** over OTLP;
+2. runs `ci/cmd/emit` to push spread **logs and metrics** over OTLP;
 3. runs `ci/cmd/genreport` to query ClickHouse and write `report.json`;
 4. bakes that JSON into a single `dist/index.html` via the Svelte build;
 5. attaches the rendered page to the CI run as an artifact.
@@ -231,7 +180,7 @@ otelhouseview only ever *reads* ClickHouse (see [Safety model](#safety-model-the
   lines above). Use it and the read side is safe by construction.
 - **Alternative: the upstream OTel Collector `clickhouseexporter` directly.**
   `ci/otel-collector-config.yaml` is a working config; it writes the stock
-  tables (`otel_logs`, `otel_traces`,
+  tables (`otel_logs`,
   `otel_metrics_{gauge,sum,histogram,exponential_histogram,summary}`). You are
   then responsible for however you establish the tenant boundary.
 
@@ -245,9 +194,6 @@ otelhouseview only ever *reads* ClickHouse (see [Safety model](#safety-model-the
   how agentloop hosts it in production. The query internals live under
   `explore/internal/{ch,store,httpapi,starters}`, with the shipped starter
   queries in `explore/internal/starters`.
-- **Lower-commitment entry points.** If you only need trace lookup or a
-  self-contained waterfall render, the [`otelstore` + `ciview`](#go-library-otelstore--ciview)
-  libraries are smaller seams that do not require standing up the full server.
 
 ### 3. Render with the Svelte UI
 

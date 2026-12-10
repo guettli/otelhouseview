@@ -6,7 +6,7 @@
 //
 //  1. Go checks (gofmt, go vet, go build, go test) on the ci module.
 //  2. e2e harness (one container): upstream OTel Collector + the in-repo
-//     `emit` binary generate spread logs/metrics/traces over OTLP into an
+//     `emit` binary generate spread logs/metrics over OTLP into an
 //     ephemeral ClickHouse; `genreport` then reads the tables straight out of
 //     ClickHouse and writes report.json.
 //  3. Svelte build: a node container bakes report.json into the single-file
@@ -229,7 +229,7 @@ func buildReport(client *core.Query, src *core.Directory, reportJSON *core.File)
 }
 
 // e2eScript builds emit + genreport, runs the upstream collector as a
-// background process, emits spread logs/metrics/traces over OTLP, waits for the
+// background process, emits spread logs/metrics over OTLP, waits for the
 // batch flush, then runs genreport to write /out/report.json.
 const e2eScript = `set -eu
 
@@ -257,8 +257,8 @@ for i in $(seq 1 60); do
 done
 grep -q "Everything is ready" /tmp/e2e/collector.log 2>/dev/null || { echo "collector not ready in 60s" >&2; exit 1; }
 
-echo "[e2e] emitting logs/metrics/traces over OTLP"
-/usr/local/bin/emit -endpoint 127.0.0.1:4317 -logs 300 -traces 30 -window 15m
+echo "[e2e] emitting logs/metrics over OTLP"
+/usr/local/bin/emit -endpoint 127.0.0.1:4317 -logs 300 -window 15m
 
 echo "[e2e] waiting for collector to flush rows to clickhouse"
 sleep 4

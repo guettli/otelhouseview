@@ -6,8 +6,8 @@ Query + visualize OTel data in ClickHouse (clickhouseexporter schema) — and
 expose that read core as a Go library other repos import. AI assistance is a
 later layer, not on the v1 path.
 
-otelhouseview is a **library, not a service**. It ships three packages —
-`otelstore` (typed read client), `ciview` (trace waterfall renderer) and
+otelhouseview is a **library, not a service**. It ships two packages —
+`otelstore` (read-only ClickHouse connection helper) and
 `explore` (the embeddable SQL workbench) — plus a standalone binary that is a
 development convenience, not the production shape.
 
@@ -71,11 +71,9 @@ is in the module, and importers run `go get`, not `pnpm`.
 
 `SQL or saved-query (+params) → result grid → auto time-series chart`.
 
-This single path serves metrics charts, log-volume-over-time, and span rate/latency
-without per-signal UIs, and is the exact surface the future AI writes into.
-Traces (waterfall) is the one signal needing a bespoke view — it is the single
-carve-out, and it **shipped** as the `ciview` package (see
-[Public packages](#public-packages-otelstore--ciview) and Out of scope below).
+This single path serves metrics charts and log-volume-over-time without
+per-signal UIs, and is the exact surface the future AI writes into. Traces are
+no longer collected; the former trace-waterfall view (`ciview`) was removed.
 
 ## Auto-chart heuristic
 
@@ -92,15 +90,14 @@ saved_query(id, name, description, sql_template, params_json, default_viz,
 
 `params_json`: `[{name, type (ClickHouse type), label, widget, default}]`
 
-## Public packages: `otelstore/` + `ciview/` + `explore/`
+## Public packages: `otelstore/` + `explore/`
 
-Three packages are **exported API with external consumers**:
+Two packages are **exported API with external consumers**:
 
-- **`otelstore/`** — read-only, typed ClickHouse client for the stock
-  clickhouseexporter schema (`Store`, `GetTrace`, `ListTraces`,
-  `ListTracesFiltered`, plus `MemoryStore` as the in-process fake).
-- **`ciview/`** — renders a trace as a self-contained HTML page
-  (`RenderTrace`, `RenderIndex`).
+- **`otelstore/`** — read-only ClickHouse connection helper for the stock
+  clickhouseexporter schema (`Store`, `OpenClickHouse`, `DB()`, plus
+  `MemoryStore` as the in-process fake). Its trace reads (`GetTrace`,
+  `ListTraces`) were removed when traces stopped being collected.
 - **`explore/`** — the SQL workbench as an embeddable sub-application. Public
   surface is deliberately four names: `New(ctx, Config) (*Service, error)`,
   `Config{DSN, StorePath, Prefix}`, `(*Service).Handler() http.Handler`,
@@ -109,27 +106,23 @@ Three packages are **exported API with external consumers**:
   and is free to churn.
 
 `explore` **owns its own rendering** — it embeds its own built Svelte bundle and
-serves API + SPA from one handler, the same pattern `ciview` uses. Svelte
+serves API + SPA from one handler. Svelte
 components are deliberately *not* shared across repos: there is no npm
 publishing here, and vendoring rots.
 
-Importers today: **agentloop** (all three) and **otelhouse**'s e2e harness
+Importers today: **agentloop** (both) and **otelhouse**'s e2e harness
 (`otelstore`). Both pin untagged pseudo-versions, so they pick up `main` on
 `go get -u`.
 
 **Consequence, and the rule for anyone working here:** changing the signatures
-of `Store` / `GetTrace` / `ListTraces` / `RenderTrace` / `RenderIndex` /
-`explore.New` / `Config` / `Handler` / `Close`, or the shape of the types they
-carry (`Span`, `LogRecord`, `Trace`, `TraceSummary`), breaks downstream repos.
+of `Store` / `OpenClickHouse` / `DB` / `explore.New` / `Config` / `Handler` /
+`Close` breaks downstream repos.
 Prefer additive change; if a break is unavoidable, it is a cross-repo change,
 not a local one. Everything under `internal/` is private and free to churn —
 put anything that is not a deliberate contract there.
 
-`otelstore` also exposes `WithTracesTable` / `WithLogsTable` and a `DB()`
-escape hatch (the raw `*sql.DB`, owned by the store). `DB()` exists because
-`GetTrace` is **span-anchored** — it returns `ErrNotFound` when the spans query
-is empty even if the trace id has logs — so a consumer that needs to assert
-"logs landed" must query around it. otelhouse's e2e does exactly that.
+`otelstore.DB()` is the raw `*sql.DB`, owned by the store; consumers run their
+own read-only queries through it.
 
 ## Tenancy
 
@@ -180,8 +173,6 @@ is still a single self-contained binary (like agentloop).
   MCP tool, no shell/fs, no `--approve-all`. Rationale: OTel rows are
   attacker-influenced content, so least-privilege bounds prompt-injection blast
   radius to "ran a SELECT".
-- ~~**Trace waterfall** (phase 2).~~ Shipped as the `ciview` package — it
-  already existed inside agentloop and was moved here rather than rewritten.
 - **Multi-chart dashboards** (phase 2).
 
 ## Deployment shape
@@ -210,15 +201,14 @@ emit (OTLP) → OTel Collector → ClickHouse → genreport → report.json
   builder; keep the two in sync.
 - **`ci/`** — the Dagger pipeline (Go), the single source of truth for tests.
   `cmd/emit` spreads records over a time window and varies severity / metric
-  value / span duration so the report has a real time-series, a severity
-  breakdown, a metric curve and an OK/ERROR trace mix. `cmd/genreport` queries
-  the clickhouseexporter tables (`otel_logs`, `otel_traces`,
+  value so the report has a real time-series, a severity breakdown and a metric
+  curve. `cmd/genreport` queries the clickhouseexporter tables (`otel_logs`,
   `otel_metrics_gauge`) and fails loudly rather than emit a partial report.
 - **Output** — the rendered page is attached to the CI run as an artifact.
   It is deliberately **not deployed**. It used to be uploaded into a ConfigMap
   and served from a public host, which was retired: the report renders
   *synthetic* telemetry that `emit` generated seconds earlier, so it never
-  showed a real span, and otelhouse's e2e now asserts the same pipeline **in
+  showed real data, and otelhouse's e2e now asserts the same pipeline **in
   code** — a stronger check than a human squinting at a page. Building it still
   earns its keep as an end-to-end exercise of collector → ClickHouse → render;
   publishing it did not.
