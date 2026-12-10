@@ -24,8 +24,11 @@
 // in Go would look like a security boundary without being one.
 package otelstore
 
-// Store is the interface both MemoryStore and ClickHouseStore implement.
-// Writes are out of scope: the Collector lands data into ClickHouse directly.
+// Store is a compatibility shim. It used to carry the trace reads (GetTrace,
+// ListTraces); those were removed with traces, and it is kept only so
+// importers that hold an otelstore.Store field keep compiling. New code should
+// use *ClickHouseStore and its DB() directly. Writes are out of scope: the
+// Collector lands data into ClickHouse directly.
 type Store interface {
 	// Close releases any underlying resources. Safe to call multiple times.
 	Close() error

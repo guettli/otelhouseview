@@ -1,7 +1,8 @@
 package otelstore
 
-// MemoryStore is the test fallback used when no ClickHouse backend is
-// configured. It holds no data.
+// MemoryStore is a compatibility shim: the former in-memory trace fake, kept
+// (with no data and no methods beyond Close) only so importers that construct
+// one as a Store in tests keep compiling.
 type MemoryStore struct{}
 
 // NewMemoryStore returns an empty MemoryStore.

@@ -137,7 +137,7 @@ func pipeline(ctx context.Context) error {
 	// Export the report to the host so the workflow can attach it to the run as
 	// an artifact. It used to be uploaded into a ConfigMap and served from a
 	// public host; that host is gone. The report renders synthetic telemetry
-	// that `emit` generated seconds earlier, so it never showed a real span —
+	// that `emit` generated seconds earlier, so it never showed real data —
 	// and otelhouse's e2e now asserts the same pipeline in code, which is a
 	// stronger check than a human squinting at a page. Building it still earns
 	// its keep as an end-to-end exercise of collector -> ClickHouse -> render;

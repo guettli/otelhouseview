@@ -2,9 +2,10 @@
 // OTLP/gRPC endpoint so the CI harness has real data to build a report from.
 //
 // Unlike a raw telemetrygen it deliberately *spreads* records over a time
-// window and varies severity and metric value, so the
-// generated static report shows an interesting time-series, a severity
-// breakdown and a metric curve — instead of a single flat bar. It uses only the OTel Go SDK, so it builds in seconds.
+// window and varies severity and metric value, so the generated static report
+// shows an interesting time-series, a severity breakdown and a metric curve —
+// instead of a single flat bar. It uses only the OTel Go SDK, so it builds in
+// seconds.
 //
 // Usage: emit -endpoint host:port [-logs N] [-window 15m]
 package main
